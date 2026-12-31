@@ -1,0 +1,13 @@
+{
+  "name": "drift",
+  "displayName": "Drift",
+  "version": "1.0.0",
+  "description": "A small space arcade game to play while Claude works. It tells you in-game when Claude finishes, asks a question or needs permission.",
+  "author": {
+    "name": "arthurdanielyan"
+  },
+  "repository": "https://github.com/arthurdanielyan/drift",
+  "homepage": "https://github.com/arthurdanielyan/drift",
+  "license": "MIT",
+  "keywords": ["game", "notifications", "hooks", "fun"]
+}

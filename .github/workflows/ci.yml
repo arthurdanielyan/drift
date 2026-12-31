@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  go:
+    name: Go tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.24.13'
+      - run: go vet ./...
+      - run: go test ./...
+
+  dist:
+    name: dist/ matches the source
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.24.13'
+      - run: ./build.sh
+      - name: The committed binaries are a fresh build of this commit
+        run: git diff --exit-code --stat -- dist/ || { echo "Run ./build.sh and commit dist/"; exit 1; }
+
+  smoke:
+    name: Shipped binary (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Launch, hook, events and focus through the plugin's scripts
+        shell: bash
+        run: sh .github/ci/smoke.sh
+
+  linux-desktop:
+    name: Open terminal on X11 (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb openbox xterm xdotool wmctrl tmux >/dev/null
+      - run: sh .github/ci/linux-desktop.sh
+
+  windows-focus:
+    name: Open terminal on Windows (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - shell: pwsh
+        run: ./.github/ci/windows-focus.ps1
+
+  wsl:
+    name: WSL
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Vampire/setup-wsl@v7
+        with:
+          additional-packages: curl
+      - shell: wsl-bash {0}
+        run: sh .github/ci/wsl.sh

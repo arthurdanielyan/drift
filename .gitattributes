@@ -1,0 +1,4 @@
+# Shell scripts must keep LF endings, or Git Bash on Windows can't run them after a CRLF checkout.
+* text=auto
+*.sh text eol=lf
+dist/* binary

@@ -1,0 +1,14 @@
+{
+  "name": "drift",
+  "owner": {
+    "name": "arthurdanielyan"
+  },
+  "description": "Drift: a space arcade game for Claude Code that tells you when Claude is done or needs you.",
+  "plugins": [
+    {
+      "name": "drift",
+      "source": "./",
+      "description": "A small space arcade game to play while Claude works, with in-game alerts when Claude is done or needs you."
+    }
+  ]
+}

@@ -1,0 +1,1619 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Drift</title>
+<link id="favicon" rel="icon">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #070a12;
+    --ink: #e8ecf5;
+    --dim: #8a93a8;
+    --spark: #7cf5ff;
+    --hazard: #b48cff;
+    --hunter: #ff5d73;
+    --ok: #3ddc97;
+    --warn: #ffb547;
+    --work: #5aa9ff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
+    font: 15px/1.4 ui-sans-serif, -apple-system, "SF Pro Text", "Helvetica Neue", sans-serif;
+    overflow: hidden; user-select: none; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+
+  .hud { position: fixed; top: 16px; left: 20px; font-variant-numeric: tabular-nums; pointer-events: none; }
+  .hud .score { font-size: 28px; font-weight: 700; letter-spacing: .5px; }
+  .hud .sub { color: var(--dim); font-size: 13px; }
+  .hud .combo { color: var(--spark); font-weight: 600; }
+
+  .status { position: fixed; top: 16px; right: 20px; display: flex; align-items: center; gap: 8px;
+    padding: 6px 12px; border-radius: 999px; background: rgba(255,255,255,.06);
+    border: 1px solid rgba(255,255,255,.08); font-size: 13px; color: var(--dim); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--dim); }
+  .status.working .dot { background: var(--work); animation: pulse 1.1s ease-in-out infinite; }
+  .status.done .dot { background: var(--ok); }
+  .status.input .dot { background: var(--warn); animation: pulse .6s ease-in-out infinite; }
+  .status.offline .dot { background: var(--hunter); }
+  @keyframes pulse { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.7); } }
+
+  .guide { position: fixed; inset: 0; z-index: 5; background: rgba(7,10,18,.95); overflow-y: auto; }
+  .ginner { max-width: 1000px; margin: 0 auto; padding: 48px 28px 60px; }
+  .ghead { display: flex; align-items: center; justify-content: space-between; }
+  .ghead h2 { margin: 0; font-size: 32px; letter-spacing: 1px; }
+  .gclose { cursor: pointer; color: var(--dim); font-size: 20px; padding: 4px 10px; border-radius: 8px; }
+  .gclose:hover { background: rgba(255,255,255,.08); color: var(--ink); }
+  .gsub { color: var(--dim); margin: 6px 0 24px; }
+  .ggrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 14px; }
+  .gcard { display: flex; gap: 16px; align-items: flex-start; padding: 14px; border-radius: 14px;
+    background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.07); }
+  .gcard canvas { flex: none; border-radius: 10px; background: #05070d; }
+  .gname { font-weight: 700; font-size: 16px; }
+  .gwhen { display: inline-block; margin: 4px 0 6px; padding: 1px 8px; border: 1px solid; border-radius: 999px;
+    font-size: 11px; font-weight: 600; letter-spacing: .3px; }
+  .gtext { color: #aab3c7; font-size: 13px; line-height: 1.45; }
+  .ginner h3 { margin: 34px 0 10px; font-size: 18px; }
+  .glevels { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .glevels th { text-align: left; color: var(--dim); font-weight: 500; padding: 6px 10px; border-bottom: 1px solid rgba(255,255,255,.1); }
+  .glevels td { padding: 8px 10px; border-bottom: 1px solid rgba(255,255,255,.05); color: #aab3c7; }
+  .glevels td:nth-child(3) { font-weight: 700; }
+
+  .toasts { z-index: 10; position: fixed; top: 64px; left: 50%; transform: translateX(-50%);
+    display: flex; flex-direction: column; gap: 10px; align-items: center; pointer-events: none; }
+  .toast { pointer-events: auto; cursor: pointer; min-width: 340px; max-width: 520px;
+    padding: 16px 22px; border-radius: 14px; background: rgba(14,20,34,.92);
+    border: 1px solid var(--ok); box-shadow: 0 0 0 4px rgba(61,220,151,.12), 0 12px 40px rgba(0,0,0,.5);
+    animation: drop .35s cubic-bezier(.2,1.4,.4,1); }
+  .toast.input { border-color: var(--warn); box-shadow: 0 0 0 4px rgba(255,181,71,.14), 0 12px 40px rgba(0,0,0,.5); }
+  .toast .t { font-size: 20px; font-weight: 700; }
+  .toast .m { color: var(--dim); margin-top: 2px; font-size: 13px; }
+  @keyframes drop { from { opacity: 0; transform: translateY(-24px) scale(.96); } to { opacity: 1; transform: none; } }
+  .toast .open { display: inline-block; margin-top: 8px; font-size: 12px; font-weight: 600; color: var(--ok);
+    text-decoration: underline; text-underline-offset: 3px; }
+  .toast.input .open { color: var(--warn); }
+  .toast .open:hover { filter: brightness(1.25); }
+  /* fade and lift, then collapse so the toasts below slide up instead of jumping */
+  .toast.leaving { animation: leave .42s ease-in forwards; pointer-events: none; overflow: hidden; }
+  @keyframes leave {
+    0%   { opacity: 1; transform: none; }
+    55%  { opacity: 0; transform: translateY(-14px) scale(.95); }
+    100% { opacity: 0; transform: translateY(-14px) scale(.95);
+           max-height: 0; padding-top: 0; padding-bottom: 0; border-width: 0; margin-top: -10px; }
+  }
+
+  .overlay { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; text-align: center; pointer-events: none; }
+  .overlay h1 { font-size: 64px; margin: 0; letter-spacing: 6px; font-weight: 800;
+    background: linear-gradient(90deg, var(--spark), var(--hazard)); -webkit-background-clip: text; color: transparent; }
+  .overlay h2 { font-size: 40px; margin: 0; }
+  .overlay p { color: var(--dim); margin: 10px 0 0; }
+  .overlay kbd { display: inline-block; padding: 1px 7px; border-radius: 5px; border: 1px solid #3a4256;
+    background: #141a28; color: var(--ink); font: 12px ui-monospace, monospace; }
+  .hidden { display: none !important; }
+  .help { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); color: #4d566b; font-size: 12px; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div class="hud">
+  <div class="score" id="score">0</div>
+  <div class="sub">best <span id="best">0</span> · level <span id="level">1</span> <span class="combo" id="combo"></span></div>
+</div>
+
+<div class="status offline" id="status"><span class="dot"></span><span id="statusText">connecting…</span></div>
+<div class="toasts" id="toasts"></div>
+
+<div class="overlay" id="overlay">
+  <h1 id="ovTitle">DRIFT</h1>
+  <p id="ovText">Collect sparks, dodge everything else.</p>
+  <p id="ovKeys"><kbd>←→</kbd>/<kbd>AD</kbd> turn · <kbd>↑</kbd>/<kbd>W</kbd> thrust · <kbd>↓</kbd>/<kbd>S</kbd> brake · <kbd>Space</kbd> start · <kbd>G</kbd> field guide</p>
+</div>
+<div class="help"><kbd>G</kbd> field guide · <kbd>P</kbd> pause · <kbd>M</kbd> mute · <kbd>T</kbd> test alert</div>
+
+<div class="guide hidden" id="guide">
+  <div class="ginner">
+    <div class="ghead"><h2>Field guide</h2><span class="gclose" id="guideClose">✕</span></div>
+    <p class="gsub">Everything you'll meet out there, and when it shows up. <kbd>G</kbd> or <kbd>Esc</kbd> to close.</p>
+    <div class="ggrid" id="guideGrid"></div>
+    <h3>Threat levels</h3>
+    <table class="glevels">
+      <thead><tr><th>Level</th><th>Score</th><th>New</th><th></th></tr></thead>
+      <tbody id="guideLevels"></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+(() => {
+  // ---------- setup ----------
+  const cv = document.getElementById('c');
+  let ctx = cv.getContext('2d');   // let: the field guide briefly points it at its own small canvases
+  let W = 0, H = 0, DPR = 1;
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = innerWidth; H = innerHeight;
+    cv.width = W * DPR; cv.height = H * DPR;
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+  addEventListener('resize', resize); resize();
+
+  const $ = id => document.getElementById(id);
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const dist2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
+
+  // ---------- audio ----------
+  let actx = null, muted = localStorage.getItem('drift.muted') === '1';
+  function audio() {
+    if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === 'suspended') actx.resume();
+    return actx;
+  }
+  function tone(freq, start, dur, type = 'sine', vol = 0.18, slideTo = null) {
+    if (muted || !actx) return;
+    const t0 = actx.currentTime + start;
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, t0);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(vol, t0 + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g).connect(actx.destination);
+    o.start(t0); o.stop(t0 + dur + 0.02);
+  }
+  // Band-passed white noise whose pitch slides from f0 to f1: gas hiss.
+  let noiseBuf = null;
+  function noise(start, dur, vol, f0, f1, q = 1) {
+    if (muted || !actx) return;
+    if (!noiseBuf) {
+      noiseBuf = actx.createBuffer(1, actx.sampleRate, actx.sampleRate);
+      const d = noiseBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    const t0 = actx.currentTime + start;
+    const src = actx.createBufferSource(), f = actx.createBiquadFilter(), g = actx.createGain();
+    src.buffer = noiseBuf;
+    f.type = 'bandpass'; f.Q.value = q;
+    f.frequency.setValueAtTime(f0, t0); f.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(vol, t0 + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    src.connect(f).connect(g).connect(actx.destination);
+    src.start(t0, Math.random() * 0.4); src.stop(t0 + dur + 0.02);
+  }
+  const sfx = {
+    thruster: (s) => {                                       // RCS burst: a soft ignition thump, then a gas "pssht"
+      tone(95, 0, 0.12, 'sine', 0.05 + 0.1 * s, 45);
+      noise(0, 0.15 + 0.3 * s, 0.08 + 0.17 * s, 5200, 1100, 0.8);
+    },
+    collect: (combo) => tone(660 + combo * 90, 0, 0.09, 'triangle', 0.12),
+    die: () => { tone(220, 0, 0.5, 'sawtooth', 0.15, 50); tone(110, 0.05, 0.6, 'square', 0.08, 40); },
+    done: () => { tone(1047, 0, 0.22, 'sine', 0.22); tone(1568, 0.14, 0.4, 'sine', 0.22); },
+    input: () => { tone(880, 0, 0.14, 'triangle', 0.2); tone(880, 0.22, 0.14, 'triangle', 0.2); },
+    tick: () => tone(520, 0, 0.06, 'square', 0.06),
+    tier: () => { tone(160, 0, 0.6, 'sawtooth', 0.07, 320); tone(320, 0.25, 0.5, 'triangle', 0.1, 640); },
+    shield: () => { tone(520, 0, 0.12, 'sine', 0.15, 1040); tone(1040, 0.1, 0.2, 'sine', 0.12); },
+    shieldBreak: () => tone(700, 0, 0.35, 'square', 0.08, 120),
+  };
+
+  // ---------- input ----------
+  const keys = new Set();
+  addEventListener('keydown', e => {
+    audio();
+    const k = e.key.toLowerCase();
+    if (['arrowup','arrowdown','arrowleft','arrowright',' '].includes(k)) e.preventDefault();
+    if (e.repeat) { keys.add(k); return; }
+    keys.add(k);
+    stopTitleFlash();
+    if (guideOpen) { if (['g', 'escape', ' ', 'enter'].includes(k)) closeGuide(); return; }
+    if (k === 'g') { if (state === 'play' || state === 'countdown') setState('paused'); openGuide(); return; }
+    if (k === ' ' || k === 'enter') onPrimary();
+    else if (k === 'p' || k === 'escape') togglePause();
+    else if (k === 'm') { muted = !muted; localStorage.setItem('drift.muted', muted ? '1' : '0'); }
+    else if (k === 't') notify({ kind: 'done', project: 'test', message: 'This is what a finished task looks like.' });
+  });
+  addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+  addEventListener('blur', () => { keys.clear(); if (state === 'play') setState('paused'); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') setState('paused'); });
+  addEventListener('focus', () => { if (!document.hidden && activeToasts() === 0) stopTitleFlash(); });
+
+  // ---------- game state ----------
+  let state = 'title';             // title | play | paused | countdown | over
+  let countdown = 0, overTimer = 0;
+  let ship, sparks, hazards, incoming, pickups, particles, popups, stars, t, score, best, combo, lastCollect, shake;
+  let zoneHits, lastZoneHit;
+  const COMBO_COLORS = [null, '#7cf5ff', '#7cf5ff', '#3ddc97', '#ffb547', '#ff6fd8'];   // by combo level
+  let tier, banner, spawnT, cometT, hunterT, holeT, showerT, shieldT;
+  const WARN_TIME = 0.6, SAFE_DIST = 220;
+  best = +localStorage.getItem('drift.best') || 0;
+
+  stars = Array.from({ length: 160 }, () => ({ x: Math.random(), y: Math.random(), z: rand(0.2, 1),
+    ph: Math.random() * 6.28, sp: rand(0.6, 2.6), tw: Math.random() < 0.45 }));
+
+  const LAUNCH_SPEED = 180;        // a new game starts already moving; drag stops it after about 200px
+  function reset() {
+    const a = -Math.PI / 2;
+    ship = { x: W / 2, y: H / 2, vx: Math.cos(a) * LAUNCH_SPEED, vy: Math.sin(a) * LAUNCH_SPEED,
+      a, r: 10, thrust: 0, shield: false, invuln: 0 };
+    sparks = []; hazards = []; incoming = []; pickups = []; particles = []; popups = [];
+    zoneHits = []; lastZoneHit = {};
+    t = 0; score = 0; combo = 0; lastCollect = -99; shake = 0;
+    tier = 0; banner = null; spawnT = 1.2; cometT = hunterT = holeT = showerT = shieldT = 0;
+    for (let i = 0; i < 3; i++) addSpark();
+  }
+
+  function setState(s) {
+    state = s;
+    const ov = $('overlay');
+    if (s === 'play') { ov.classList.add('hidden'); return; }
+    ov.classList.remove('hidden');
+    if (s === 'title') {
+      $('ovTitle').textContent = 'DRIFT';
+      $('ovText').textContent = 'Collect sparks, dodge everything else. Space gets stranger the higher you score.';
+      $('ovKeys').innerHTML = '<kbd>←→</kbd>/<kbd>AD</kbd> turn · <kbd>↑</kbd>/<kbd>W</kbd> thrust · <kbd>↓</kbd>/<kbd>S</kbd> brake · <kbd>Space</kbd> start · <kbd>G</kbd> field guide';
+    } else if (s === 'paused') {
+      $('ovTitle').textContent = 'PAUSED';
+      $('ovText').textContent = '';
+      $('ovKeys').innerHTML = '<kbd>Space</kbd> resume · <kbd>G</kbd> field guide';
+    } else if (s === 'countdown') {
+      $('ovText').textContent = ''; $('ovKeys').innerHTML = '';
+    } else if (s === 'over') {
+      $('ovTitle').textContent = score > 0 && score >= best ? 'NEW BEST' : 'GAME OVER';
+      $('ovText').textContent = `Score ${score} · survived ${t.toFixed(1)}s`;
+      $('ovKeys').innerHTML = '<kbd>Space</kbd> play again · <kbd>G</kbd> field guide';
+    }
+  }
+
+  function onPrimary() {
+    if (activeToasts()) { clearToasts(); if (state !== 'paused') return; }
+    if (state === 'title' || state === 'over') { reset(); startCountdown(); }
+    else if (state === 'paused') startCountdown();
+  }
+  function togglePause() {
+    if (state === 'play') setState('paused');
+    else if (state === 'paused') { clearToasts(); startCountdown(); }
+  }
+  function startCountdown() { countdown = 1.5; setState('countdown'); sfx.tick(); }
+
+  function addSpark() {
+    let p, tries = 0;
+    do { p = { x: rand(40, W - 40), y: rand(80, H - 40) }; tries++; }
+    while (ship && dist2(p, ship) < 160 ** 2 && tries < 20);
+    sparks.push({ ...p, r: 7, ph: Math.random() * 6.28 });
+  }
+
+  // ---------- spawning ----------
+  // Everything dangerous is announced before it appears: an edge arrow for things that
+  // fly in, a shrinking ring for things that open up on screen.
+  const WARN_COLORS = { rock: '#ff9a4a', comet: '#bfefff', hunter: '#ff5d73', blackhole: '#c58bff' };
+  function schedule(h, delay = WARN_TIME) { incoming.push({ h, timer: delay, dur: delay }); }
+
+  // A point just outside a random edge, at least SAFE_DIST from the ship when possible.
+  function edgePoint(m) {
+    let x, y;
+    for (let tries = 0; tries < 12; tries++) {
+      const side = Math.floor(Math.random() * 4);
+      if (side === 0) { x = rand(0, W); y = -m; } else if (side === 1) { x = W + m; y = rand(0, H); }
+      else if (side === 2) { x = rand(0, W); y = H + m; } else { x = -m; y = rand(0, H); }
+      if (dist2({ x, y }, ship) >= SAFE_DIST ** 2) break;
+    }
+    return { x, y };
+  }
+
+  // Each meteorite is painted once into its own small canvas, then just rotated and drawn.
+  function meteorSprite(r) {
+    const size = Math.ceil(r * 2.4), q = 2;
+    const c = document.createElement('canvas'); c.width = c.height = size * q;
+    const g = c.getContext('2d');
+    g.scale(q, q); g.translate(size / 2, size / 2);
+    const n = 14, pts = [];
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + rand(-0.12, 0.12), k = rand(0.8, 1.05);
+      pts.push([Math.cos(a) * r * k, Math.sin(a) * r * k]);
+    }
+    const outline = () => { g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); };
+    const body = g.createRadialGradient(-r * 0.35, -r * 0.4, r * 0.1, 0, 0, r * 1.1);
+    body.addColorStop(0, '#a89a8d'); body.addColorStop(0.45, '#6e6158'); body.addColorStop(1, '#2b2521');
+    outline(); g.fillStyle = body; g.fill();
+    g.save(); outline(); g.clip();
+    for (let i = 0; i < r * 2; i++) {                       // grain
+      g.fillStyle = Math.random() < 0.55 ? 'rgba(0,0,0,0.2)' : 'rgba(255,240,220,0.09)';
+      g.beginPath(); g.arc(rand(-r, r), rand(-r, r), rand(0.4, 1.5), 0, 6.283); g.fill();
+    }
+    const craters = 2 + Math.floor(r / 10);
+    for (let i = 0; i < craters; i++) {
+      const cr = r * rand(0.12, 0.28), a = Math.random() * 6.28, d = rand(0, r * 0.55);
+      const cx = Math.cos(a) * d, cy = Math.sin(a) * d;
+      g.fillStyle = 'rgba(25,20,17,0.5)';
+      g.beginPath(); g.arc(cx, cy, cr, 0, 6.283); g.fill();
+      g.fillStyle = 'rgba(0,0,0,0.3)';                         // shadowed inner wall
+      g.beginPath(); g.arc(cx - cr * 0.25, cy - cr * 0.25, cr * 0.7, 0, 6.283); g.fill();
+      g.strokeStyle = 'rgba(255,235,210,0.22)'; g.lineWidth = 1; // lit lower rim
+      g.beginPath(); g.arc(cx, cy, cr, 0.1 * Math.PI, 0.9 * Math.PI); g.stroke();
+    }
+    g.restore();
+    outline(); g.strokeStyle = 'rgba(0,0,0,0.55)'; g.lineWidth = 1.2; g.stroke();
+    return { canvas: c, size, pts };                         // pts: the outline, reused as the collider
+  }
+
+  function makeMeteor(x, y, vx, vy, r) {
+    const sprite = meteorSprite(r);
+    return { x, y, vx, vy, r, rot: Math.random() * 6.28, vr: rand(-0.8, 0.8), sprite, shape: sprite.pts, kind: 'rock' };
+  }
+
+  function addHazard() {
+    const r = rand(12, 38), { x, y } = edgePoint(r + 10);
+    const tx = rand(W * 0.2, W * 0.8), ty = rand(H * 0.2, H * 0.8);
+    const sp = (80 + t * 2.6) * rand(0.75, 1.25) * (24 / (r + 10));
+    const ang = Math.atan2(ty - y, tx - x);
+    schedule(makeMeteor(x, y, Math.cos(ang) * sp, Math.sin(ang) * sp, r));
+  }
+
+  function addComet() {
+    const { x, y } = edgePoint(20);
+    // aimed near where the ship is now, so it has to be dodged rather than ignored
+    const tx = ship.x + rand(-160, 160), ty = ship.y + rand(-160, 160);
+    const ang = Math.atan2(ty - y, tx - x), sp = rand(380, 480);
+    schedule({ x, y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, r: rand(5, 7), kind: 'comet' }, 0.9);
+  }
+
+  function addHunter() {
+    // enter on the far side of the screen from the ship, just past the edge
+    const a = Math.atan2(H / 2 - ship.y, W / 2 - ship.x) + rand(-0.6, 0.6);
+    const c = Math.cos(a), s = Math.sin(a);
+    const toEdge = Math.min(Math.abs(W / 2 / (c || 1e-6)), Math.abs(H / 2 / (s || 1e-6))) + 30;
+    schedule({ x: W / 2 + c * toEdge, y: H / 2 + s * toEdge, vx: 0, vy: 0, r: 9, life: 7, spin: 0, kind: 'hunter' });
+  }
+
+  function addBlackHole() {
+    let x, y;
+    for (let tries = 0; tries < 20; tries++) {
+      x = rand(140, W - 140); y = rand(140, H - 140);
+      if (dist2({ x, y }, ship) >= 380 ** 2) break;
+    }
+    const a = Math.random() * 6.28, s = rand(8, 22);
+    schedule({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, r: 22, life: 12, grow: 0,
+      spin: 0, tilt: rand(-0.5, 0.5), kind: 'blackhole' }, 1.5);
+  }
+
+  function addShower() {
+    // a wave of small meteorites from the edge farthest from the ship
+    const gaps = [ship.y, W - ship.x, H - ship.y, ship.x];   // top, right, bottom, left
+    const side = gaps.indexOf(Math.max(...gaps));
+    const [dx, dy] = [[0, 1], [-1, 0], [0, -1], [1, 0]][side];
+    showBanner('METEOR SHOWER', '', 1.8, WARN_COLORS.rock);
+    for (let i = 0; i < 9; i++) {
+      const r = rand(8, 15), m = r + 10;
+      const x = side === 1 ? W + m : side === 3 ? -m : rand(30, W - 30);
+      const y = side === 0 ? -m : side === 2 ? H + m : rand(30, H - 30);
+      const sp = rand(180, 250), drift = rand(-35, 35);
+      schedule(makeMeteor(x, y, dx * sp + dy * drift, dy * sp + dx * drift, r), WARN_TIME + 0.6 + i * 0.16);
+    }
+  }
+
+  function addShieldOrb() {
+    let p, tries = 0;
+    do { p = { x: rand(60, W - 60), y: rand(90, H - 60) }; tries++; }
+    while (dist2(p, ship) < 200 ** 2 && tries < 20);
+    pickups.push({ ...p, r: 11, life: 9, ph: 0 });
+  }
+
+  // ---------- threat levels ----------
+  const TIERS = [
+    { at: 0 },
+    { at: 100, title: 'COMETS INBOUND', sub: 'fast, straight, and aimed at you', color: '#bfefff' },
+    { at: 250, title: 'HUNTER DRONES', sub: 'they chase you · shield orbs start to appear', color: '#ff5d73' },
+    { at: 450, title: 'GRAVITY ANOMALY', sub: 'black holes pull you in · thrust away', color: '#c58bff' },
+    { at: 700, title: 'METEOR SHOWERS', sub: 'whole waves from one side', color: '#ff9a4a' },
+    { at: 1000, title: 'DEEP SPACE', sub: 'everything, more often', color: '#7cf5ff' },
+  ];
+  function checkTier() {
+    while (tier + 1 < TIERS.length && score >= TIERS[tier + 1].at) {
+      tier++;
+      const T = TIERS[tier];
+      showBanner(T.title, T.sub, 3.2, T.color);
+      sfx.tier();
+      if (tier === 1) cometT = 1.5;
+      if (tier === 2) { hunterT = 2; shieldT = 6; }
+      if (tier === 3) holeT = 2;
+      if (tier === 4) showerT = 4;
+    }
+  }
+  function showBanner(title, sub, dur, color) { banner = { title, sub, t: dur, dur, color }; }
+
+  // Gravity of a black hole on anything with a position and a velocity.
+  function pull(o, bh, k, dt) {
+    const dx = bh.x - o.x, dy = bh.y - o.y, d = Math.hypot(dx, dy) || 1;
+    if (d > 520) return;
+    const acc = 95000 / (d + 60) * (1 - d / 520) * bh.grow * k;
+    o.vx += dx / d * acc * dt; o.vy += dy / d * acc * dt;
+  }
+
+  // ---------- colliders: each object's real outline ----------
+  // Shapes are { c: [x, y, r] } circles or { p: [[x, y], ...] } polygons, in world coordinates.
+  // The ship's outline (ship coords, nose at +x, +y is the right/starboard side). drawShip fills this
+  // exact polygon, so the collider is the silhouette. Given for the left half, nose to tail; mirrored.
+  const mirrorHalf = half => [...half, ...half.slice(1, -1).reverse().map(([x, y]) => [x, -y])];
+  const SHIP_HULL = mirrorHalf([[19, 0], [15, -1.3], [10, -2.6], [4.5, -3.4], [0.5, -3.8],   // nose, fuselage
+    [-2.5, -6.2], [-8.4, -12.2], [-11, -12.8], [-11.6, -11.9], [-8.6, -6.6],                 // strake, wing
+    [-9.3, -4.4], [-12.2, -4.1], [-12.2, -0.9], [-10.8, 0]]);                                 // engines
+  const SHIP_REACH = Math.max(...SHIP_HULL.map(([x, y]) => Math.hypot(x, y)));   // farthest hull point
+  const SHIELD_R = 22;                                                            // shield bubble radius
+
+  function place(pts, x, y, a) {                            // local outline → world polygon
+    const c = Math.cos(a), s = Math.sin(a);
+    return pts.map(([px, py]) => [x + px * c - py * s, y + px * s + py * c]);
+  }
+  function shipShape() {
+    return ship.shield ? { c: [ship.x, ship.y, SHIELD_R] } : { p: place(SHIP_HULL, ship.x, ship.y, ship.a) };
+  }
+  function hazardShapes(h) {
+    if (h.kind === 'rock') return [{ p: place(h.shape, h.x, h.y, h.rot) }];
+    if (h.kind === 'blackhole') return [{ c: [h.x, h.y, h.r * h.grow] }];          // the event horizon
+    if (h.kind === 'hunter') {                                                     // body + 3 spinning fins
+      const fins = [0, 1, 2].map(k => ({ p: place([[h.r + 6, 0], [h.r - 2, 4], [h.r - 2, -4]], h.x, h.y, h.spin + (k + 1) * Math.PI * 2 / 3) }));
+      return [{ c: [h.x, h.y, h.r] }, ...fins];
+    }
+    return [{ c: [h.x, h.y, h.r] }];                                               // comet head
+  }
+  const hazardReach = h => h.kind === 'rock' ? h.r * 1.06 : h.kind === 'hunter' ? h.r + 6 : h.kind === 'blackhole' ? h.r * h.grow : h.r;
+
+  function pointInPoly(x, y, poly) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const [xi, yi] = poly[i], [xj, yj] = poly[j];
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  }
+  function segDist2(px, py, [ax, ay], [bx, by]) {
+    const dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy;
+    const k = l ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l)) : 0;
+    return (px - ax - k * dx) ** 2 + (py - ay - k * dy) ** 2;
+  }
+  function segsCross(a, b, c, d) {
+    const cr = (o, p, q) => (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0]);
+    return cr(a, b, c) * cr(a, b, d) < 0 && cr(c, d, a) * cr(c, d, b) < 0;
+  }
+  function circleHitsPoly([x, y, r], poly) {
+    if (pointInPoly(x, y, poly)) return true;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) if (segDist2(x, y, poly[j], poly[i]) < r * r) return true;
+    return false;
+  }
+  function shapesHit(A, B) {
+    if (A.c && B.c) return (A.c[0] - B.c[0]) ** 2 + (A.c[1] - B.c[1]) ** 2 < (A.c[2] + B.c[2]) ** 2;
+    if (A.c) return circleHitsPoly(A.c, B.p);
+    if (B.c) return circleHitsPoly(B.c, A.p);
+    const P = A.p, Q = B.p;
+    if (pointInPoly(P[0][0], P[0][1], Q) || pointInPoly(Q[0][0], Q[0][1], P)) return true;
+    for (let i = 0, j = P.length - 1; i < P.length; j = i++)
+      for (let k = 0, l = Q.length - 1; k < Q.length; l = k++) if (segsCross(P[j], P[i], Q[l], Q[k])) return true;
+    return false;
+  }
+  function shipReach() { return ship.shield ? SHIELD_R : SHIP_REACH; }
+  function shipTouches(h) {                                  // cheap distance check first, then the outlines
+    if (dist2(h, ship) >= (hazardReach(h) + shipReach()) ** 2) return false;
+    const S = shipShape();
+    return hazardShapes(h).some(sh => shapesHit(S, sh));
+  }
+  function shipCollects(o, grace) {                          // pickups touch the ship's real shape, with a little grace
+    if (dist2(o, ship) >= (o.r + grace + SHIP_REACH) ** 2) return false;
+    return shapesHit({ p: place(SHIP_HULL, ship.x, ship.y, ship.a) }, { c: [o.x, o.y, o.r + grace] });
+  }
+
+  // Returns true when the ship is destroyed; a shield absorbs one hit instead.
+  function hitShip(h, i) {
+    if (ship.invuln > 0) return false;
+    if (!ship.shield) { die(); return true; }
+    ship.shield = false; ship.invuln = 1.3; shake = 4;
+    burst(ship.x, ship.y, '#3ddc97', 30, 300); sfx.shieldBreak();
+    if (h.kind === 'blackhole') {
+      const dx = ship.x - h.x, dy = ship.y - h.y, d = Math.hypot(dx, dy) || 1;
+      ship.vx = dx / d * 650; ship.vy = dy / d * 650;
+    } else {
+      burst(h.x, h.y, WARN_COLORS[h.kind], 16, 200);
+      hazards.splice(i, 1);
+    }
+    return false;
+  }
+
+  function drawWarnings() {
+    const now = performance.now(), pulse = 0.5 + 0.5 * Math.sin(now / 60);
+    for (const w of incoming) {
+      const k = 1 - w.timer / w.dur;                        // 0 → 1 as it gets closer
+      const color = WARN_COLORS[w.h.kind] || '#ffffff';
+      const onScreen = w.h.x >= 0 && w.h.x <= W && w.h.y >= 0 && w.h.y <= H;
+      ctx.save();
+      ctx.globalAlpha = 0.35 + 0.65 * pulse;
+      ctx.shadowColor = color; ctx.shadowBlur = 14;
+      if (onScreen) {
+        ctx.strokeStyle = color; ctx.lineWidth = 2;
+        ctx.setLineDash([6, 6]); ctx.lineDashOffset = -now / 30;
+        ctx.beginPath(); ctx.arc(w.h.x, w.h.y, 70 - 45 * k, 0, 6.283); ctx.stroke();
+      } else {
+        const pad = 16;
+        const x = Math.min(W - pad, Math.max(pad, w.h.x)), y = Math.min(H - pad, Math.max(pad, w.h.y));
+        ctx.translate(x, y); ctx.rotate(Math.atan2(w.h.y - y, w.h.x - x));   // points toward the hazard
+        ctx.fillStyle = color;
+        const sz = 7 + 5 * k;
+        ctx.beginPath(); ctx.moveTo(sz, 0); ctx.lineTo(-sz * 0.6, sz * 0.8); ctx.lineTo(-sz * 0.6, -sz * 0.8); ctx.closePath(); ctx.fill();
+      }
+      ctx.restore();
+
+      // a chevron on a ring around the ship, pointing at where it will appear
+      const a = Math.atan2(w.h.y - ship.y, w.h.x - ship.x), cs = 4 + 3 * k;
+      ctx.save();
+      ctx.translate(ship.x + Math.cos(a) * 36, ship.y + Math.sin(a) * 36); ctx.rotate(a);
+      ctx.globalAlpha = (0.3 + 0.7 * k) * (0.6 + 0.4 * pulse);
+      ctx.strokeStyle = color; ctx.shadowColor = color; ctx.shadowBlur = 10;
+      ctx.lineWidth = 2.5; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.beginPath(); ctx.moveTo(-cs * 0.6, -cs); ctx.lineTo(cs * 0.6, 0); ctx.lineTo(-cs * 0.6, cs); ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function burst(x, y, color, n, speed) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, s = rand(speed * 0.3, speed);
+      particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rand(0.4, 0.9), max: 0.9, color });
+    }
+  }
+
+  // ---------- update ----------
+  function update(dt) {
+    if (state === 'countdown') {
+      const before = Math.ceil(countdown);
+      countdown -= dt;
+      if (Math.ceil(countdown) !== before && countdown > 0) sfx.tick();
+      if (countdown <= 0) {
+        if (t === 0) { ship.thrust = 1; sfx.thruster(0.5); }   // a new game: the launch burst
+        setState('play');
+      }
+      return;
+    }
+    if (state === 'over') { overTimer += dt; stepParticles(dt); shake = Math.max(0, shake - dt * 20); return; }
+    if (state !== 'play') return;
+
+    t += dt;
+    // ship
+    const TURN = 4.6, ACC = 720, DRAG = 0.9, BRAKE = 4, MAX = 470;
+    let turn = 0;
+    if (keys.has('arrowleft') || keys.has('a')) turn -= 1;
+    if (keys.has('arrowright') || keys.has('d')) turn += 1;
+    const thrusting = keys.has('arrowup') || keys.has('w');
+    const braking = keys.has('arrowdown') || keys.has('s');
+    ship.a += turn * TURN * dt;
+    if (thrusting) { ship.vx += Math.cos(ship.a) * ACC * dt; ship.vy += Math.sin(ship.a) * ACC * dt; }
+    const drag = braking ? BRAKE : DRAG;
+    ship.vx -= ship.vx * drag * dt; ship.vy -= ship.vy * drag * dt;
+    const spd = Math.hypot(ship.vx, ship.vy);
+    if (spd > MAX) { ship.vx *= MAX / spd; ship.vy *= MAX / spd; }
+    ship.x += ship.vx * dt; ship.y += ship.vy * dt;
+    ship.thrust = thrusting ? Math.min(1, ship.thrust + dt * 6) : Math.max(0, ship.thrust - dt * 5);
+    // edge bounce (zoneHit only adds the thruster visuals; the physics is unchanged)
+    if (ship.x < ship.r) { zoneHit('left', Math.abs(ship.vx)); ship.x = ship.r; ship.vx = Math.abs(ship.vx) * 0.5; }
+    if (ship.x > W - ship.r) { zoneHit('right', Math.abs(ship.vx)); ship.x = W - ship.r; ship.vx = -Math.abs(ship.vx) * 0.5; }
+    if (ship.y < ship.r) { zoneHit('top', Math.abs(ship.vy)); ship.y = ship.r; ship.vy = Math.abs(ship.vy) * 0.5; }
+    if (ship.y > H - ship.r) { zoneHit('bottom', Math.abs(ship.vy)); ship.y = H - ship.r; ship.vy = -Math.abs(ship.vy) * 0.5; }
+    if (ship.thrust > 0.3 && Math.random() < 0.7) {
+      particles.push({ x: ship.x - Math.cos(ship.a) * 13, y: ship.y - Math.sin(ship.a) * 13,
+        vx: ship.vx * 0.3 - Math.cos(ship.a) * 160 + rand(-30, 30), vy: ship.vy * 0.3 - Math.sin(ship.a) * 160 + rand(-30, 30),
+        life: 0.3, max: 0.3, color: '#ffb547' });
+    }
+
+    // sparks
+    if (t - lastCollect > 2.5) combo = 0;
+    for (let i = sparks.length - 1; i >= 0; i--) {
+      const s = sparks[i]; s.ph += dt * 4;
+      if (shipCollects(s, 3)) {
+        combo = Math.min(combo + 1, 5); lastCollect = t;
+        score += 10 * combo;
+        if (combo >= 2) popups = [{ text: combo === 5 ? 'x5 MAX' : `x${combo}`, pts: 10 * combo,
+          color: COMBO_COLORS[combo], life: 0.9, max: 0.9 }];          // newest replaces the last
+        burst(s.x, s.y, '#7cf5ff', 14, 220);
+        sfx.collect(combo);
+        sparks.splice(i, 1); addSpark();
+      }
+    }
+
+    // spawning
+    checkTier();
+    const deep = tier >= 5;
+    spawnT -= dt;
+    if (spawnT <= 0) { addHazard(); spawnT = Math.max(0.32, 1.2 - t * 0.012) * (deep ? 0.8 : 1); }
+    if (tier >= 1 && (cometT -= dt) <= 0) { addComet(); cometT = rand(3.5, 6) * (deep ? 0.6 : 1); }
+    if (tier >= 2 && (hunterT -= dt) <= 0) { addHunter(); hunterT = Math.max(6, 13 - t * 0.04); }
+    if (tier >= 2 && (shieldT -= dt) <= 0) { if (!ship.shield && !pickups.length) addShieldOrb(); shieldT = rand(18, 28); }
+    if (tier >= 3 && (holeT -= dt) <= 0) {
+      const open = hazards.concat(incoming.map(w => w.h)).filter(h => h.kind === 'blackhole').length;
+      if (open < (deep ? 2 : 1)) addBlackHole();
+      holeT = rand(8, 13);
+    }
+    if (tier >= 4 && (showerT -= dt) <= 0) { addShower(); showerT = rand(16, 24); }
+    for (let i = incoming.length - 1; i >= 0; i--) {
+      incoming[i].timer -= dt;
+      if (incoming[i].timer <= 0) {
+        // re-check on entry: the ship may have flown toward the warning since it was queued
+        const h = incoming[i].h;
+        if (dist2(h, ship) >= SAFE_DIST ** 2) hazards.push(h);
+        incoming.splice(i, 1);
+      }
+    }
+    if (banner && (banner.t -= dt) <= 0) banner = null;
+    if (ship.invuln > 0) ship.invuln -= dt;
+
+    for (let i = popups.length - 1; i >= 0; i--) if ((popups[i].life -= dt) <= 0) popups.splice(i, 1);
+    for (let i = zoneHits.length - 1; i >= 0; i--) if ((zoneHits[i].age += dt) >= ZONE_HIT_TIME) zoneHits.splice(i, 1);
+    if (ship.rcs) { if ((ship.rcs.age += dt) >= JET_TIME) ship.rcs = null; else emitRcsExhaust(); }
+
+    // pickups
+    for (let i = pickups.length - 1; i >= 0; i--) {
+      const p = pickups[i]; p.life -= dt; p.ph += dt * 3;
+      if (p.life <= 0) { pickups.splice(i, 1); continue; }
+      if (shipCollects(p, 3)) {
+        ship.shield = true; burst(p.x, p.y, '#3ddc97', 20, 240); sfx.shield();
+        pickups.splice(i, 1);
+      }
+    }
+
+    // black holes pull on everything nearby
+    const holes = hazards.filter(h => h.kind === 'blackhole' && h.grow > 0);
+    for (const bh of holes) {
+      pull(ship, bh, ship.invuln > 0 ? 0.3 : 1, dt);
+      for (const h of hazards) if (h.kind !== 'blackhole') pull(h, bh, 0.7, dt);
+      for (const p of particles) pull(p, bh, 1.4, dt);
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        const s = sparks[i];
+        const dx = bh.x - s.x, dy = bh.y - s.y, d = Math.hypot(dx, dy) || 1;
+        if (d < 320) { s.x += dx / d * 70 * bh.grow * dt; s.y += dy / d * 70 * bh.grow * dt; }
+        if (d < bh.r * bh.grow) { sparks.splice(i, 1); addSpark(); }
+      }
+      if (Math.random() < 0.6 * bh.grow) {                    // matter spiralling in
+        const a = Math.random() * 6.28, rr = rand(70, 130);
+        particles.push({ x: bh.x + Math.cos(a) * rr, y: bh.y + Math.sin(a) * rr,
+          vx: -Math.sin(a) * 140, vy: Math.cos(a) * 140, life: 1, max: 1,
+          color: Math.random() < 0.5 ? '#ffb27a' : '#c58bff' });
+      }
+    }
+
+    // hazards
+    for (let i = hazards.length - 1; i >= 0; i--) {
+      const h = hazards[i];
+      if (h.kind === 'hunter') {
+        h.life -= dt; h.spin += dt * 6;
+        const a = Math.atan2(ship.y - h.y, ship.x - h.x), sp = 150 + t * 1.2;
+        h.vx += (Math.cos(a) * sp - h.vx) * dt * 1.6;
+        h.vy += (Math.sin(a) * sp - h.vy) * dt * 1.6;
+        if (h.life <= 0) { burst(h.x, h.y, '#ff5d73', 10, 120); hazards.splice(i, 1); continue; }
+      } else if (h.kind === 'blackhole') {
+        h.life -= dt; h.spin += dt * 2.2;
+        h.grow = h.life < 1.2 ? Math.max(0, h.life / 1.2) : Math.min(1, h.grow + dt / 1.2);
+        if ((h.x < 80 && h.vx < 0) || (h.x > W - 80 && h.vx > 0)) h.vx = -h.vx;
+        if ((h.y < 80 && h.vy < 0) || (h.y > H - 80 && h.vy > 0)) h.vy = -h.vy;
+        if (h.life <= 0) { burst(h.x, h.y, '#c58bff', 30, 200); hazards.splice(i, 1); continue; }
+      } else if (h.kind === 'rock') h.rot += h.vr * dt;
+      h.x += h.vx * dt; h.y += h.vy * dt;
+      if (h.kind === 'rock' || h.kind === 'comet') {
+        const m = h.r + 160;
+        if (h.x < -m || h.x > W + m || h.y < -m || h.y > H + m) { hazards.splice(i, 1); continue; }
+      }
+      if (h.kind !== 'blackhole' && holes.some(bh => dist2(h, bh) < (bh.r * bh.grow) ** 2)) {
+        burst(h.x, h.y, '#ffb27a', 12, 140); hazards.splice(i, 1); continue;   // swallowed
+      }
+      if (shipTouches(h) && hitShip(h, i)) return;
+    }
+    stepParticles(dt);
+    shake = Math.max(0, shake - dt * 30);
+  }
+
+  function stepParticles(dt) {
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.97; p.vy *= 0.97;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+  }
+
+  function die() {
+    burst(ship.x, ship.y, '#ffffff', 40, 380);
+    burst(ship.x, ship.y, '#ff5d73', 30, 260);
+    shake = 5; sfx.die();
+    if (score > best) { best = score; localStorage.setItem('drift.best', best); }
+    overTimer = 0;
+    setState('over');
+  }
+
+  // ---------- render ----------
+  // Ship parts drawn over the silhouette (ship coords; left half, mirrored like SHIP_HULL).
+  const SHIP_BODY = mirrorHalf([[19, 0], [15, -1.3], [10, -2.6], [4.5, -3.4], [-3, -3.5], [-8.6, -4.3],
+    [-12.2, -4.1], [-12.2, -0.9], [-10.8, 0]]);                  // fuselage and engine nacelles
+  const SHIP_NOZZLES = [-2.5, 2.5];                              // engine nozzle centres (y), at x = -12.2
+  const LIGHT = [-0.55, -0.83];                                  // the sunlight comes from the top left of the screen
+  const shipLines = (pts, mirror) => {                            // a polyline, and its mirror image
+    ctx.moveTo(pts[0][0], pts[0][1]); for (const [x, y] of pts) ctx.lineTo(x, y);
+    if (mirror) { ctx.moveTo(pts[0][0], -pts[0][1]); for (const [x, y] of pts) ctx.lineTo(x, -y); }
+  };
+  const shipPoly = pts => { ctx.beginPath(); shipLines(pts); ctx.closePath(); };
+
+  function drawShip() {
+    ctx.save();
+    ctx.translate(ship.x, ship.y); ctx.rotate(ship.a);
+    const now = performance.now() / 1000, th = ship.thrust || 0;
+    // the light's direction in ship coords, so shading stays put on screen as the ship turns
+    const c = Math.cos(ship.a), s = Math.sin(ship.a);
+    const lx = LIGHT[0] * c + LIGHT[1] * s, ly = -LIGHT[0] * s + LIGHT[1] * c;
+    const lit = (r, stops) => {
+      const g = ctx.createLinearGradient(lx * r, ly * r, -lx * r, -ly * r);
+      stops.forEach((col, i) => g.addColorStop(i / (stops.length - 1), col));
+      return g;
+    };
+
+    // twin engine flames (behind the hull), with shock diamonds at full thrust
+    if (th > 0.02) {
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      for (const y0 of SHIP_NOZZLES) {
+        const len = (14 + 18 * th) * rand(0.85, 1.15), x0 = -12.2;
+        const fl = ctx.createLinearGradient(x0, 0, x0 - len, 0);
+        fl.addColorStop(0, 'rgba(255,245,215,0.95)');
+        fl.addColorStop(0.3, 'rgba(255,181,71,0.8)');
+        fl.addColorStop(1, 'rgba(255,93,115,0)');
+        ctx.fillStyle = fl;
+        ctx.beginPath();
+        ctx.moveTo(x0 + 0.5, y0 - 1.5);
+        ctx.quadraticCurveTo(x0 - len * 0.55, y0 - 1.3, x0 - len, y0);
+        ctx.quadraticCurveTo(x0 - len * 0.55, y0 + 1.3, x0 + 0.5, y0 + 1.5);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = 'rgba(200,240,255,0.9)';                  // hot blue core
+        ctx.beginPath(); ctx.ellipse(x0 - 1.5, y0, 2 + 2.5 * th, 0.9, 0, 0, 6.283); ctx.fill();
+        if (th > 0.5) {
+          ctx.fillStyle = `rgba(255,250,230,${(th - 0.5) * 1.4})`;
+          for (const k of [0.3, 0.55]) {
+            ctx.beginPath(); ctx.ellipse(x0 - len * k, y0, 1.3, 0.75, 0, 0, 6.283); ctx.fill();
+          }
+        }
+      }
+      ctx.restore();
+    }
+    if (ship.rcs) drawRcsJets();                     // manoeuvring thrusters (behind the hull)
+
+    // silhouette: the wings' metal, with a glow so the ship stands out against space
+    ctx.shadowColor = '#7cf5ff'; ctx.shadowBlur = 10;
+    ctx.fillStyle = lit(13, ['#a9b6cf', '#66748f', '#2c3449']);
+    shipPoly(SHIP_HULL); ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = 'rgba(8,12,22,0.7)'; ctx.lineWidth = 0.6; ctx.stroke();
+
+    // wing details: lit leading edges, control surfaces along the trailing edges, cyan accent stripes
+    ctx.lineWidth = 0.7; ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+    ctx.beginPath(); shipLines([[0.5, -3.8], [-2.5, -6.2], [-8.4, -12.2]], true); ctx.stroke();
+    ctx.lineWidth = 0.6; ctx.strokeStyle = 'rgba(15,20,34,0.75)';
+    ctx.beginPath(); shipLines([[-7.5, -6.9], [-10.3, -11.7]], true); ctx.stroke();
+    ctx.beginPath(); shipLines([[-3.6, -4.2], [-6.6, -5.9]], true); ctx.stroke();
+    ctx.shadowColor = '#7cf5ff'; ctx.shadowBlur = 4;
+    ctx.lineWidth = 1; ctx.strokeStyle = '#7cf5ff';
+    ctx.beginPath(); shipLines([[-2.2, -5.4], [-7.9, -11.1]], true); ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    // fuselage and engine nacelles
+    ctx.fillStyle = lit(6, ['#ffffff', '#c4cee3', '#66738f']);
+    shipPoly(SHIP_BODY); ctx.fill();
+    ctx.strokeStyle = 'rgba(8,12,22,0.55)'; ctx.lineWidth = 0.5; ctx.stroke();
+
+    // panel lines: nose cone joint, engine seam, nacelle joints; a lit spine
+    ctx.strokeStyle = 'rgba(30,38,58,0.55)'; ctx.lineWidth = 0.45;
+    ctx.beginPath();
+    ctx.moveTo(15, -1.3); ctx.lineTo(15, 1.3);
+    ctx.moveTo(-6, 0); ctx.lineTo(-10.8, 0);
+    shipLines([[-5.5, -3.8], [-5.5, -1.6]], true);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 0.6;
+    ctx.beginPath(); ctx.moveTo(2.5, 0); ctx.lineTo(-5.5, 0); ctx.stroke();
+
+    // air intakes beside the cockpit
+    ctx.fillStyle = '#161c2b';
+    shipPoly([[2.6, -3.25], [-1.6, -3.5], [-1.6, -2.55], [2.6, -2.45]]); ctx.fill();
+    shipPoly([[2.6, 3.25], [-1.6, 3.5], [-1.6, 2.55], [2.6, 2.45]]); ctx.fill();
+
+    // twin tail fins, canted outward (seen from above as thin blades)
+    for (const m of [-1, 1]) {
+      ctx.fillStyle = lit(5, ['#c9d3e6', '#56627d']);
+      shipPoly([[-5, 3.5 * m], [-8.8, 4.9 * m], [-9.5, 4.3 * m], [-8, 3.8 * m]]); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 0.4;
+      ctx.beginPath(); ctx.moveTo(-5, 3.5 * m); ctx.lineTo(-8.8, 4.9 * m); ctx.stroke();
+    }
+
+    // canopy: tinted glass with a frame bar and a glare streak
+    ctx.shadowColor = '#7cf5ff'; ctx.shadowBlur = 6;
+    const glass = ctx.createLinearGradient(3, lx * 2, 12.5, -lx * 2);
+    glass.addColorStop(0, '#08223a'); glass.addColorStop(0.6, '#1d6a98'); glass.addColorStop(1, '#a6f4ff');
+    ctx.fillStyle = glass;
+    ctx.beginPath();
+    ctx.moveTo(12.5, 0);
+    ctx.bezierCurveTo(10, -2, 5, -2.1, 3.2, -1.2);
+    ctx.quadraticCurveTo(2.4, 0, 3.2, 1.2);
+    ctx.bezierCurveTo(5, 2.1, 10, 2, 12.5, 0);
+    ctx.closePath(); ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = 'rgba(200,215,235,0.7)'; ctx.lineWidth = 0.5; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(7.2, -1.85); ctx.lineTo(7.2, 1.85); ctx.stroke();
+    const gy = ly >= 0 ? 1 : -1;                     // the glare sits on the side facing the light
+    ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 0.6;
+    ctx.beginPath(); ctx.moveTo(11, 0.6 * gy); ctx.quadraticCurveTo(9, 1.3 * gy, 7.8, 1.2 * gy); ctx.stroke();
+
+    // engine nozzles: dark bells that glow faint blue at idle and hot orange under thrust
+    for (const y0 of SHIP_NOZZLES) {
+      ctx.fillStyle = '#20263a';
+      ctx.beginPath(); ctx.ellipse(-12.2, y0, 0.9, 1.5, 0, 0, 6.283); ctx.fill();
+      const hot = Math.min(1, th * 1.3);
+      ctx.fillStyle = `rgba(${Math.round(120 + 135 * hot)},${Math.round(200 - 10 * hot)},${Math.round(255 - 140 * hot)},${0.35 + 0.65 * hot})`;
+      ctx.beginPath(); ctx.ellipse(-12.3, y0, 0.55, 1, 0, 0, 6.283); ctx.fill();
+    }
+
+    // RCS thruster pods: a small housing with a dark nozzle opening per direction
+    for (const p of RCS_PODS) {
+      ctx.fillStyle = '#8f9bb6';
+      ctx.beginPath(); ctx.arc(p.x, p.y, 1.15, 0, 6.283); ctx.fill();
+      ctx.fillStyle = '#20263a';
+      for (const [dx, dy] of p.dirs) ctx.fillRect(p.x + dx * 0.8 - 0.45, p.y + dy * 0.8 - 0.45, 0.9, 0.9);
+    }
+
+    // navigation lights: red on the left wingtip, green on the right, a white strobe at the tail
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    const glowAt = (x, y, r, rgb, a) => {
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, `rgba(${rgb},${a})`); g.addColorStop(1, `rgba(${rgb},0)`);
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fill();
+    };
+    const steady = 0.75 + 0.15 * Math.sin(now * 3);
+    glowAt(-10.9, -12.5, 3.2, '255,70,90', steady);
+    glowAt(-10.9, 12.5, 3.2, '70,255,140', steady);
+    if (now % 1.4 < 0.08) glowAt(-12.6, 0, 7, '255,255,255', 0.95);
+    ctx.restore();
+    ctx.fillStyle = '#ff5a6e'; ctx.beginPath(); ctx.arc(-10.9, -12.5, 0.6, 0, 6.283); ctx.fill();
+    ctx.fillStyle = '#5affa0'; ctx.beginPath(); ctx.arc(-10.9, 12.5, 0.6, 0, 6.283); ctx.fill();
+    ctx.restore();
+  }
+
+  // ---------- background scenery (decoration only: never collides, not in the guide) ----------
+  const BG_PARALLAX = 0.05, BG_MARGIN = 0.1;
+  const bgSeed = (Math.random() * 2 ** 32) >>> 0;          // new layout per page load, stable across resizes
+  let bgCanvas = null, bgW = 0, bgH = 0, planet = null, sat = null, satT = 6;
+
+  function seeded(a) {                                      // small deterministic RNG (mulberry32)
+    return () => {
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // The soft, unchanging layers (dust band, nebulae, galaxies) are painted once per screen size.
+  function buildBackground() {
+    const R = seeded(bgSeed), rr = (a, b) => a + R() * (b - a);
+    const bw = Math.ceil(W * (1 + 2 * BG_MARGIN)), bh = Math.ceil(H * (1 + 2 * BG_MARGIN));
+    bgCanvas = document.createElement('canvas'); bgCanvas.width = bw; bgCanvas.height = bh;
+    bgW = W; bgH = H;
+    const g = bgCanvas.getContext('2d');
+    g.globalCompositeOperation = 'lighter';
+
+    // milky-way band
+    g.save(); g.translate(bw / 2, bh / 2); g.rotate(rr(-0.6, 0.6));
+    const band = g.createLinearGradient(0, -bh * 0.25, 0, bh * 0.25);
+    band.addColorStop(0, 'rgba(120,130,200,0)');
+    band.addColorStop(0.5, 'rgba(120,130,200,0.06)');
+    band.addColorStop(1, 'rgba(120,130,200,0)');
+    g.fillStyle = band; g.fillRect(-bw, -bh * 0.25, bw * 2, bh * 0.5);
+    for (let i = 0; i < 900; i++) {
+      g.fillStyle = `rgba(200,210,255,${rr(0.04, 0.18)})`;
+      g.fillRect(rr(-bw, bw), (R() + R() + R() - 1.5) * bh * 0.16, 1, 1);
+    }
+    g.restore();
+
+    // nebulae: clusters of overlapping faint glows in two colours each
+    const palette = [[107, 63, 160], [31, 111, 139], [138, 44, 107], [43, 79, 158], [150, 80, 60]];
+    const pick = () => palette[Math.floor(R() * palette.length)];
+    for (let n = 0; n < 3; n++) {
+      const nx = rr(0.1, 0.9) * bw, ny = rr(0.1, 0.9) * bh, size = rr(0.18, 0.32) * Math.max(bw, bh);
+      const ca = pick(), cb = pick();
+      for (let i = 0; i < 9; i++) {
+        const x = nx + rr(-0.5, 0.5) * size, y = ny + rr(-0.3, 0.3) * size, s = size * rr(0.25, 0.6);
+        const c = i % 2 ? ca : cb;
+        const grd = g.createRadialGradient(x, y, 0, x, y, s);
+        grd.addColorStop(0, `rgba(${c},${rr(0.05, 0.09)})`);
+        grd.addColorStop(1, `rgba(${c},0)`);
+        g.fillStyle = grd; g.beginPath(); g.arc(x, y, s, 0, 6.283); g.fill();
+      }
+    }
+
+    // distant spiral galaxies
+    for (let n = 0; n < 2; n++) {
+      const size = rr(28, 55);
+      g.save(); g.translate(rr(0.1, 0.9) * bw, rr(0.1, 0.9) * bh); g.rotate(rr(0, 6.28)); g.scale(1, rr(0.35, 0.6));
+      const core = g.createRadialGradient(0, 0, 0, 0, 0, size);
+      core.addColorStop(0, 'rgba(255,235,210,0.35)');
+      core.addColorStop(0.25, 'rgba(200,190,255,0.12)');
+      core.addColorStop(1, 'rgba(150,150,255,0)');
+      g.fillStyle = core; g.beginPath(); g.arc(0, 0, size, 0, 6.283); g.fill();
+      for (let arm = 0; arm < 2; arm++) for (let i = 0; i < 120; i++) {
+        const k = i / 120, a = arm * Math.PI + k * 3.6, d = k * size * 1.1;
+        g.fillStyle = `rgba(210,215,255,${0.22 * (1 - k)})`;
+        g.fillRect(Math.cos(a) * d + rr(-2, 2), Math.sin(a) * d + rr(-2, 2), 1.2, 1.2);
+      }
+      g.restore();
+    }
+
+    // a dim gas giant near one corner, kept clear of the HUD; drawn live so its edge stays crisp
+    const corner = Math.floor(R() * 4);
+    planet = {
+      x: (corner % 2 ? 0.84 : 0.15) * W, y: (corner < 2 ? 0.24 : 0.78) * H,
+      r: Math.min(W, H) * rr(0.06, 0.1), tilt: rr(-0.5, 0.5), ring: R() < 0.75,
+      // an ice giant in deep blue or teal: never brown (reads as a rock) or purple (a black hole)
+      hue: [[80, 125, 195], [60, 145, 165]][Math.floor(R() * 2)],
+      bands: Array.from({ length: 4 }, () => [rr(-0.8, 0.8), rr(0.06, 0.16)]),
+    };
+  }
+
+  function drawPlanet(ox, oy) {
+    const p = planet, x = p.x + ox, y = p.y + oy, r = p.r, [cr, cg, cb] = p.hue;
+    const ring = front => {
+      if (!p.ring) return;
+      const a0 = front ? 0 : Math.PI, a1 = front ? Math.PI : Math.PI * 2;   // lower half passes in front
+      ctx.save(); ctx.translate(x, y); ctx.rotate(p.tilt);
+      ctx.strokeStyle = `rgba(${cr + 40},${cg + 40},${cb + 40},0.26)`; ctx.lineWidth = r * 0.12;
+      ctx.beginPath(); ctx.ellipse(0, 0, r * 1.9, r * 0.45, 0, a0, a1); ctx.stroke();
+      ctx.strokeStyle = `rgba(${cr + 60},${cg + 60},${cb + 60},0.14)`; ctx.lineWidth = r * 0.05;
+      ctx.beginPath(); ctx.ellipse(0, 0, r * 2.2, r * 0.55, 0, a0, a1); ctx.stroke();
+      ctx.restore();
+    };
+    ring(false);
+    const body = ctx.createRadialGradient(x - r * 0.4, y - r * 0.4, r * 0.1, x, y, r);
+    body.addColorStop(0, `rgba(${cr},${cg},${cb},0.55)`);
+    body.addColorStop(0.7, `rgba(${cr >> 1},${cg >> 1},${cb >> 1},0.5)`);
+    body.addColorStop(1, 'rgba(10,12,20,0.65)');
+    ctx.fillStyle = body; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fill();
+    ctx.save(); ctx.clip();                                                  // cloud bands
+    ctx.translate(x, y); ctx.rotate(p.tilt);
+    for (const [by, bhh] of p.bands) { ctx.fillStyle = 'rgba(255,240,225,0.05)'; ctx.fillRect(-r, by * r, r * 2, bhh * r); }
+    ctx.restore();
+    ctx.strokeStyle = `rgba(${cr},${cg},${cb},0.25)`; ctx.lineWidth = 1.5;   // thin atmosphere rim
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.stroke();
+    ring(true);
+  }
+
+  // A tiny satellite crosses now and then; it is moved by real time, even while paused.
+  function stepSatellite(dt) {
+    if (sat) {
+      sat.x += sat.vx * dt; sat.y += sat.vy * dt; sat.ph += dt;
+      if (sat.x < -40 || sat.x > W + 40) { sat = null; satT = rand(15, 35); }
+    } else if ((satT -= dt) <= 0) {
+      const fromLeft = Math.random() < 0.5;
+      sat = { x: fromLeft ? -30 : W + 30, y: rand(0.15, 0.85) * H, vx: (fromLeft ? 1 : -1) * rand(16, 28), vy: rand(-5, 5), ph: 0 };
+    }
+  }
+  function drawSatellite(ox, oy) {
+    const x = sat.x + ox, y = sat.y + oy;
+    ctx.save(); ctx.translate(x, y); ctx.rotate(Math.atan2(sat.vy, sat.vx));
+    ctx.fillStyle = 'rgba(150,160,185,0.55)'; ctx.fillRect(-2, -1.5, 4, 3);       // body
+    ctx.fillStyle = 'rgba(70,110,170,0.6)';                                     // solar panels
+    ctx.fillRect(-1, -7, 2, 5); ctx.fillRect(-1, 2, 2, 5);
+    if (sat.ph % 1.4 < 0.12) {                                                   // blinking beacon
+      ctx.fillStyle = '#ff5d73'; ctx.shadowColor = '#ff5d73'; ctx.shadowBlur = 8;
+      ctx.beginPath(); ctx.arc(2.5, 0, 1.4, 0, 6.283); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawScenery(ox, oy) {
+    if (!bgCanvas || bgW !== W || bgH !== H) buildBackground();
+    ctx.drawImage(bgCanvas, -W * BG_MARGIN + ox, -H * BG_MARGIN + oy, bgCanvas.width, bgCanvas.height);
+    drawPlanet(ox * 1.6, oy * 1.6);                         // a little nearer than the nebulae
+    if (sat) drawSatellite(ox * 2, oy * 2);
+  }
+
+  function drawSpark(s) {
+    const r = s.r + Math.sin(s.ph) * 1.5;
+    ctx.shadowColor = '#7cf5ff'; ctx.shadowBlur = 18;
+    ctx.fillStyle = '#7cf5ff';
+    ctx.beginPath(); ctx.arc(s.x, s.y, r, 0, 6.283); ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.arc(s.x, s.y, r * 0.4, 0, 6.283); ctx.fill();
+    ctx.shadowBlur = 0;
+  }
+
+  function drawMeteor(h) {
+    const sp = Math.hypot(h.vx, h.vy) || 1, ux = h.vx / sp, uy = h.vy / sp;
+    const len = h.r * 2 + sp * 0.35, w = h.r * 0.75;
+    ctx.globalCompositeOperation = 'lighter';
+    const tg = ctx.createLinearGradient(h.x, h.y, h.x - ux * len, h.y - uy * len);   // heat trail
+    tg.addColorStop(0, 'rgba(255,150,70,0.42)');
+    tg.addColorStop(1, 'rgba(255,70,30,0)');
+    ctx.fillStyle = tg;
+    ctx.beginPath();
+    ctx.moveTo(h.x - uy * w, h.y + ux * w);
+    ctx.lineTo(h.x - ux * len, h.y - uy * len);
+    ctx.lineTo(h.x + uy * w, h.y - ux * w);
+    ctx.closePath(); ctx.fill();
+    const gx = h.x + ux * h.r * 0.45, gy = h.y + uy * h.r * 0.45;                     // glowing leading edge
+    const lg = ctx.createRadialGradient(gx, gy, 0, gx, gy, h.r * 1.35);
+    lg.addColorStop(0, 'rgba(255,170,90,0.32)');
+    lg.addColorStop(1, 'rgba(255,110,50,0)');
+    ctx.fillStyle = lg;
+    ctx.beginPath(); ctx.arc(gx, gy, h.r * 1.35, 0, 6.283); ctx.fill();
+    ctx.globalCompositeOperation = 'source-over';
+    const S = h.sprite.size;
+    ctx.save(); ctx.translate(h.x, h.y); ctx.rotate(h.rot);
+    ctx.drawImage(h.sprite.canvas, -S / 2, -S / 2, S, S);
+    ctx.restore();
+  }
+
+  function drawComet(h) {
+    const sp = Math.hypot(h.vx, h.vy) || 1, ux = h.vx / sp, uy = h.vy / sp, len = 150, w = h.r * 1.3;
+    ctx.globalCompositeOperation = 'lighter';
+    const tg = ctx.createLinearGradient(h.x, h.y, h.x - ux * len, h.y - uy * len);
+    tg.addColorStop(0, 'rgba(190,240,255,0.75)');
+    tg.addColorStop(1, 'rgba(90,169,255,0)');
+    ctx.fillStyle = tg;
+    ctx.beginPath();
+    ctx.moveTo(h.x - uy * w, h.y + ux * w); ctx.lineTo(h.x - ux * len, h.y - uy * len); ctx.lineTo(h.x + uy * w, h.y - ux * w);
+    ctx.closePath(); ctx.fill();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.shadowColor = '#bfefff'; ctx.shadowBlur = 22; ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.arc(h.x, h.y, h.r, 0, 6.283); ctx.fill();
+    ctx.shadowBlur = 0;
+  }
+
+  function drawHunter(h) {
+    const flicker = h.life < 1.5 ? (Math.sin(h.life * 30) > 0 ? 1 : 0.3) : 1;
+    ctx.save(); ctx.globalAlpha = flicker; ctx.translate(h.x, h.y);
+    ctx.shadowColor = '#ff5d73'; ctx.shadowBlur = 18; ctx.fillStyle = '#ff5d73';
+    ctx.save(); ctx.rotate(h.spin);                                                     // spinning fins
+    for (let i = 0; i < 3; i++) {
+      ctx.rotate(Math.PI * 2 / 3);
+      ctx.beginPath(); ctx.moveTo(h.r + 6, 0); ctx.lineTo(h.r - 2, 4); ctx.lineTo(h.r - 2, -4); ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+    ctx.beginPath(); ctx.arc(0, 0, h.r, 0, 6.283); ctx.fill();
+    ctx.shadowBlur = 0;
+    const a = Math.atan2(ship.y - h.y, ship.x - h.x);                                   // the eye tracks you
+    ctx.fillStyle = '#2a0a10';
+    ctx.beginPath(); ctx.arc(0, 0, h.r * 0.62, 0, 6.283); ctx.fill();
+    ctx.fillStyle = '#ffe3e8';
+    ctx.beginPath(); ctx.arc(Math.cos(a) * h.r * 0.28, Math.sin(a) * h.r * 0.28, h.r * 0.28, 0, 6.283); ctx.fill();
+    ctx.restore();
+  }
+
+  function drawBlackHole(h) {
+    const R = h.r * h.grow;
+    if (R < 0.5) return;
+    const halo = ctx.createRadialGradient(h.x, h.y, R, h.x, h.y, R * 6);
+    halo.addColorStop(0, 'rgba(150,100,230,0.28)');
+    halo.addColorStop(1, 'rgba(150,100,230,0)');
+    ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(h.x, h.y, R * 6, 0, 6.283); ctx.fill();
+    ctx.save(); ctx.translate(h.x, h.y);
+    ctx.globalCompositeOperation = 'lighter';                                           // accretion disk
+    for (let k = 0; k < 7; k++) {
+      const rx = R * (1.5 + k * 0.32), s0 = h.spin * (1.4 - k * 0.12) + k * 1.3;
+      ctx.strokeStyle = `rgba(255,${140 + k * 14},${70 + k * 22},${0.55 - k * 0.06})`;
+      ctx.lineWidth = 2.5 - k * 0.2;
+      ctx.beginPath(); ctx.ellipse(0, 0, rx, rx * 0.38, h.tilt, s0, s0 + Math.PI * 1.35); ctx.stroke();
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.shadowColor = '#ffb27a'; ctx.shadowBlur = 16;
+    ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(0, 0, R, 0, 6.283); ctx.fill();   // event horizon
+    ctx.strokeStyle = 'rgba(255,225,190,0.9)'; ctx.lineWidth = 1.5;                     // photon ring
+    ctx.beginPath(); ctx.arc(0, 0, R * 1.06, 0, 6.283); ctx.stroke();
+    ctx.restore(); ctx.shadowBlur = 0;
+  }
+
+  function drawShieldOrb(p) {
+    if (p.life < 2 && Math.sin(p.life * 20) < 0) return;                                // blink before vanishing
+    const r = p.r + Math.sin(p.ph) * 1.5;
+    ctx.shadowColor = '#3ddc97'; ctx.shadowBlur = 18;
+    ctx.strokeStyle = '#3ddc97'; ctx.lineWidth = 2.5; ctx.fillStyle = 'rgba(61,220,151,0.18)';
+    ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, 6.283); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#d9ffee';
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y - 6); ctx.lineTo(p.x + 5, p.y - 4); ctx.lineTo(p.x + 4, p.y + 2);
+    ctx.lineTo(p.x, p.y + 6); ctx.lineTo(p.x - 4, p.y + 2); ctx.lineTo(p.x - 5, p.y - 4);
+    ctx.closePath(); ctx.fill();
+    ctx.shadowBlur = 0;
+  }
+
+  // ---------- mission-zone limit (visual only: the in-world reason for the edge bounce) ----------
+  // The screen edge is where the autopilot stops you leaving the mission zone: it fires the ship's
+  // manoeuvring thrusters (RCS) toward the edge, and the reaction pushes the ship back in.
+  const HUD = '170,190,220', ZONE_HIT_TIME = 0.5, JET_TIME = 0.45, ZONE_INSET = 6;
+  const ZONE_NORMALS = { left: [1, 0], right: [-1, 0], top: [0, 1], bottom: [0, -1] };     // pointing into the arena
+  const edgeDist = side => side === 'left' ? ship.x : side === 'right' ? W - ship.x : side === 'top' ? ship.y : H - ship.y;
+
+  function zoneHit(side, speed) {
+    if (speed < 60 || t - (lastZoneHit[side] ?? -1) < 0.15) return;   // ignore brushing along the edge
+    lastZoneHit[side] = t;
+    const [nx, ny] = ZONE_NORMALS[side], strength = Math.min(1, speed / 470);
+    zoneHits.push({ side, nx, ny, strength, age: 0 });
+    // the autopilot fires the RCS so the exhaust goes toward the edge and the ship is pushed back in
+    if (ship.rcs && ship.rcs.age < 0.05) {                    // a corner: two edges at once, combine the burns
+      const ex = ship.rcs.ex - nx, ey = ship.rcs.ey - ny, l = Math.hypot(ex, ey) || 1;
+      ship.rcs = { ex: ex / l, ey: ey / l, power: Math.max(ship.rcs.power, strength), age: 0 };
+    } else { ship.rcs = { ex: -nx, ey: -ny, power: strength, age: 0 }; sfx.thruster(strength); }
+  }
+
+  // Reaction-control thruster pods on the hull (ship coords, nose at +x). Every nozzle points away
+  // from the hull; to push the ship one way, the nozzles facing the opposite way fire.
+  const RCS_PODS = [
+    { x: 14.2, y: 1.3, dirs: [[1, 0], [0, 1]] },      // nose, right side: forward and outward
+    { x: 14.2, y: -1.3, dirs: [[1, 0], [0, -1]] },    // nose, left side
+    { x: -9.6, y: 11.2, dirs: [[-1, 0], [0, 1]] },    // right wingtip: backward and outward
+    { x: -9.6, y: -11.2, dirs: [[-1, 0], [0, -1]] },  // left wingtip
+  ];
+
+  // The nozzles that fire, and how hard (0..1), for exhaust going in world direction (rcs.ex, rcs.ey).
+  function rcsNozzles(rcs, a) {
+    const c = Math.cos(a), s = Math.sin(a);
+    const lx = rcs.ex * c + rcs.ey * s, ly = -rcs.ex * s + rcs.ey * c;   // that direction in ship coords
+    const out = [];
+    for (const p of RCS_PODS) for (const [dx, dy] of p.dirs) {
+      const w = lx * dx + ly * dy;
+      if (w > 0.15) out.push({ x: p.x, y: p.y, dx, dy, w });
+    }
+    return out;
+  }
+
+  // Exhaust puffs from each firing nozzle's real position on the hull.
+  function emitRcsExhaust() {
+    const r = ship.rcs, c = Math.cos(ship.a), s = Math.sin(ship.a), fade = 1 - r.age / JET_TIME;
+    for (const n of rcsNozzles(r, ship.a)) {
+      const count = Math.round(6 * n.w * fade * (0.5 + r.power));
+      const wx = ship.x + n.x * c - n.y * s, wy = ship.y + n.x * s + n.y * c;   // nozzle position in the world
+      const dx = n.dx * c - n.dy * s, dy = n.dx * s + n.dy * c;                 // and the way it points
+      for (let i = 0; i < count; i++) {
+        const sp = rand(160, 380) * (0.6 + r.power), j = rand(-0.3, 0.3), cj = Math.cos(j), sj = Math.sin(j);
+        particles.push({ x: wx, y: wy,
+          vx: ship.vx * 0.5 + (dx * cj - dy * sj) * sp, vy: ship.vy * 0.5 + (dx * sj + dy * cj) * sp,
+          life: rand(0.25, 0.55), max: 0.55, color: Math.random() < 0.5 ? '#ffffff' : '#bcd4ff' });
+      }
+    }
+  }
+
+  // Jets from the firing nozzles, drawn in ship coords from inside drawShip.
+  function drawRcsJets() {
+    const r = ship.rcs, k = r.age / JET_TIME, fade = Math.min(1, (1 - k) * 1.4);
+    const pulse = 0.75 + 0.25 * Math.sin(r.age * 70);           // gas bursts flicker as they fire
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    for (const n of rcsNozzles(r, ship.a)) {
+      const len = (12 + 34 * r.power) * n.w * (1 - k * 0.5) * pulse * rand(0.9, 1.1);
+      const bx = n.x + n.dx * 1.5, by = n.y + n.dy * 1.5, px = -n.dy, py = n.dx;
+      const plume = (w0, w1, l, stops) => {                     // a plume that flares out from the nozzle
+        const lx = bx + n.dx * l, ly = by + n.dy * l;
+        const g = ctx.createLinearGradient(bx, by, lx, ly);
+        for (const [at, col] of stops) g.addColorStop(at, col);
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(bx + px * w0, by + py * w0);
+        ctx.lineTo(lx + px * w1, ly + py * w1);
+        ctx.lineTo(lx - px * w1, ly - py * w1);
+        ctx.lineTo(bx - px * w0, by - py * w0);
+        ctx.closePath(); ctx.fill();
+      };
+      plume(3, 2 + len * 0.3, len * 1.15, [[0, `rgba(140,180,255,${0.55 * fade})`], [1, 'rgba(100,140,255,0)']]);   // outer glow
+      plume(1.6, 1 + len * 0.15, len, [[0, `rgba(255,255,255,${fade})`], [0.4, `rgba(185,210,255,${0.85 * fade})`], [1, 'rgba(120,160,255,0)']]);
+      plume(0.7, 0.3, len * 0.5, [[0, `rgba(255,255,255,${fade})`], [1, 'rgba(255,255,255,0)']]);   // hot core
+      const flashR = r.age < 0.1 ? 11 : 5;                      // big ignition flash, then a steady nozzle glow
+      const fg = ctx.createRadialGradient(bx, by, 0, bx, by, flashR);
+      fg.addColorStop(0, `rgba(255,255,255,${r.age < 0.1 ? 1 : 0.8 * fade})`);
+      fg.addColorStop(1, 'rgba(180,210,255,0)');
+      ctx.fillStyle = fg; ctx.beginPath(); ctx.arc(bx, by, flashR, 0, 6.283); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Dashed nav-display marking just inside the edge, centred on the ship and fading out to both sides.
+  // Dashes and ticks are snapped to the screen, so the line stays put while the ship slides along it.
+  function zoneLine(side, alpha, half) {
+    if (alpha <= 0.01) return;
+    const [nx, ny] = ZONE_NORMALS[side], vertical = side === 'left' || side === 'right';
+    const along = vertical ? ship.y : ship.x;
+    const fixed = side === 'left' || side === 'top' ? ZONE_INSET : (vertical ? W : H) - ZONE_INSET;
+    const pt = a => vertical ? [fixed, a] : [a, fixed];
+    const a0 = Math.floor((along - half) / 48) * 48, a1 = along + half;
+    const [gx0, gy0] = pt(along - half), [gx1, gy1] = pt(along + half);
+    const g = ctx.createLinearGradient(gx0, gy0, gx1, gy1);
+    g.addColorStop(0, `rgba(${HUD},0)`);
+    g.addColorStop(0.5, `rgba(${HUD},${alpha})`);
+    g.addColorStop(1, `rgba(${HUD},0)`);
+    ctx.strokeStyle = g;
+    ctx.lineWidth = 1.5; ctx.setLineDash([10, 6]);
+    ctx.beginPath(); ctx.moveTo(...pt(a0)); ctx.lineTo(...pt(a1)); ctx.stroke();
+    ctx.setLineDash([]); ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let a = a0; a <= a1; a += 48) { const [x, y] = pt(a); ctx.moveTo(x, y); ctx.lineTo(x + nx * 6, y + ny * 6); }
+    ctx.stroke();
+  }
+
+  function drawZone() {
+    if (state === 'over') return;
+    const flare = {};                                         // the marking flares briefly after a bounce
+    for (const h of zoneHits) flare[h.side] = Math.max(flare[h.side] || 0, (1 - h.age / ZONE_HIT_TIME) * (0.5 + 0.5 * h.strength));
+    ctx.save();
+    for (const side in ZONE_NORMALS) {
+      const near = Math.max(0, 1 - edgeDist(side) / 110), f = flare[side] || 0;
+      if (near <= 0 && f <= 0) continue;
+      zoneLine(side, Math.min(1, 0.6 * near + f), 150 + 120 * f);
+    }
+    ctx.restore();
+  }
+
+  // Combo popup: follows the ship, pops in big, drifts up and fades; a ring bursts out at the start.
+  function drawPopups() {
+    for (const p of popups) {
+      const age = p.max - p.life;
+      ctx.save();
+      if (age < 0.35) {
+        const rk = age / 0.35;
+        ctx.globalAlpha = 1 - rk;
+        ctx.strokeStyle = ctx.shadowColor = p.color; ctx.lineWidth = 2; ctx.shadowBlur = 12;
+        ctx.beginPath(); ctx.arc(ship.x, ship.y, 16 + 30 * rk, 0, 6.283); ctx.stroke();
+      }
+      const pop = age < 0.12 ? 1.5 - (age / 0.12) * 0.5 : 1;
+      ctx.globalAlpha = Math.min(1, (p.life / p.max) * 2.2);
+      ctx.translate(ship.x, ship.y - 34 - age * 34); ctx.scale(pop, pop);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = ctx.shadowColor = p.color; ctx.shadowBlur = 14;
+      ctx.font = '800 22px ui-sans-serif, -apple-system, sans-serif';
+      ctx.fillText(p.text, 0, 0);
+      ctx.shadowBlur = 0; ctx.fillStyle = '#e8ecf5';
+      ctx.font = '600 12px ui-sans-serif, -apple-system, sans-serif';
+      ctx.fillText(`+${p.pts}`, 0, 17);
+      ctx.restore();
+    }
+  }
+
+  // Countdown helpers that show where the ship is before play resumes.
+  function drawSpotlight() {
+    const g = ctx.createRadialGradient(ship.x, ship.y, 50, ship.x, ship.y, 320);
+    g.addColorStop(0, 'rgba(3,5,10,0)');
+    g.addColorStop(1, 'rgba(3,5,10,0.4)');
+    ctx.fillStyle = g; ctx.fillRect(-20, -20, W + 40, H + 40);
+  }
+  function drawHomingRings() {
+    const phase = (countdown % 0.5) / 0.5;                  // 1 → 0 each half-second, in time with the ticks
+    ctx.save();
+    ctx.strokeStyle = '#e8ecf5'; ctx.shadowColor = '#7cf5ff'; ctx.shadowBlur = 16;
+    for (const [lag, alpha] of [[0, 1], [0.35, 0.45]]) {
+      const p = (phase + lag) % 1;
+      ctx.globalAlpha = alpha * (1 - p * 0.7);
+      ctx.lineWidth = 2.5 - p;
+      ctx.beginPath(); ctx.arc(ship.x, ship.y, 26 + 74 * p, 0, 6.283); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawBanner() {
+    const a = Math.min(1, banner.t / 0.6, (banner.dur - banner.t) / 0.25);
+    ctx.save(); ctx.globalAlpha = Math.max(0, a); ctx.textAlign = 'center';
+    ctx.shadowColor = banner.color; ctx.shadowBlur = 20; ctx.fillStyle = banner.color;
+    ctx.font = '800 34px ui-sans-serif, -apple-system, sans-serif';
+    ctx.fillText(banner.title, W / 2, H * 0.3);
+    if (banner.sub) {
+      ctx.shadowBlur = 0; ctx.fillStyle = '#c3cadb';
+      ctx.font = '15px ui-sans-serif, -apple-system, sans-serif';
+      ctx.fillText(banner.sub, W / 2, H * 0.3 + 28);
+    }
+    ctx.restore();
+  }
+
+  function render() {
+    ctx.save();
+    ctx.fillStyle = '#070a12'; ctx.fillRect(0, 0, W, H);
+    if (shake > 0) {
+      const k = performance.now() / 1000;
+      ctx.translate(Math.sin(k * 47) * shake, Math.cos(k * 53) * shake * 0.6);
+    }
+
+    // scenery and stars drift with the ship, the far layers slower
+    const px = ship ? ship.x - W / 2 : 0, py = ship ? ship.y - H / 2 : 0;
+    drawScenery(-px * BG_PARALLAX, -py * BG_PARALLAX);
+    const tnow = performance.now() / 1000;
+    for (const s of stars) {
+      let x = (s.x * W - px * s.z * 0.15) % W, y = (s.y * H - py * s.z * 0.15) % H;
+      if (x < 0) x += W; if (y < 0) y += H;
+      const twinkle = s.tw ? 0.55 + 0.45 * Math.sin(tnow * s.sp + s.ph) : 1;
+      ctx.fillStyle = `rgba(200,215,255,${(0.15 + s.z * 0.45) * twinkle})`;
+      ctx.fillRect(x, y, s.z * 1.8, s.z * 1.8);
+    }
+
+    if (ship) {
+      for (const h of hazards) if (h.kind === 'blackhole') drawBlackHole(h);
+      // sparks
+      for (const s of sparks) drawSpark(s);
+      ctx.shadowBlur = 0;
+      for (const p of pickups) drawShieldOrb(p);
+      // hazards
+      for (const h of hazards) {
+        if (h.kind === 'rock') drawMeteor(h);
+        else if (h.kind === 'comet') drawComet(h);
+        else if (h.kind === 'hunter') drawHunter(h);
+      }
+      ctx.shadowBlur = 0;
+      if (state === 'play' || state === 'paused' || state === 'countdown') drawWarnings();
+      drawZone();
+      // particles
+      for (const p of particles) {
+        ctx.globalAlpha = Math.max(0, p.life / p.max);
+        ctx.fillStyle = p.color; ctx.fillRect(p.x - 1.5, p.y - 1.5, 3, 3);
+      }
+      ctx.globalAlpha = 1;
+      // ship
+      if (state !== 'over') {
+        if (state === 'countdown') drawSpotlight();
+        if (ship.invuln > 0 && Math.sin(ship.invuln * 30) < 0) ctx.globalAlpha = 0.35;
+        drawShip();
+        ctx.globalAlpha = 1;
+        if (ship.shield) {
+          ctx.strokeStyle = `rgba(61,220,151,${0.5 + 0.3 * Math.sin(performance.now() / 200)})`;
+          ctx.lineWidth = 2; ctx.shadowColor = '#3ddc97'; ctx.shadowBlur = 12;
+          ctx.beginPath(); ctx.arc(ship.x, ship.y, 22, 0, 6.283); ctx.stroke();
+          ctx.shadowBlur = 0;
+        }
+        if (state === 'countdown') drawHomingRings();
+        drawPopups();
+      }
+    }
+    ctx.restore();
+    if (banner && state !== 'over' && state !== 'title') drawBanner();
+
+    // countdown number
+    if (state === 'countdown') {
+      $('ovTitle').textContent = String(Math.max(1, Math.ceil(countdown)));
+    }
+    $('score').textContent = ship ? score : 0;
+    $('best').textContent = best;
+    $('level').textContent = tier + 1;
+    $('combo').textContent = combo > 1 && state === 'play' ? `x${combo}` : '';
+  }
+
+  // ---------- field guide ----------
+  const GUIDE = [
+    { kind: 'ship', name: 'You', when: 'always', color: '#e8ecf5',
+      text: `←/→ turn, ↑ thrusts the way you face, ↓ brakes. You keep drifting when you let go. The autopilot keeps you inside the mission zone: at its edge it fires your manoeuvring thrusters and pushes you back.` },
+    { kind: 'spark', name: 'Spark', when: 'always', color: '#7cf5ff',
+      text: `10 points × your combo. Grab the next one within 2.5 s to raise the combo, up to ×5. Black holes can swallow them.` },
+    { kind: 'rock', name: 'Meteorite', when: 'from the start', color: '#ff9a4a',
+      text: `Drifts in from any edge, never within ${SAFE_DIST} px of you. They speed up and come more often the longer you survive.` },
+    { kind: 'comet', name: 'Comet', when: `level 2 · ${TIERS[1].at} pts`, color: TIERS[1].color,
+      text: `Small, icy and very fast, aimed roughly at where you are. Its pale arrow gives you 0.9 s to get out of the way.` },
+    { kind: 'hunter', name: 'Hunter drone', when: `level 3 · ${TIERS[2].at} pts`, color: TIERS[2].color,
+      text: `Enters on the far side of the screen and chases you for 7 s. Its eye follows you; it flickers just before it burns out.` },
+    { kind: 'shield', name: 'Shield orb', when: `level 3 · ${TIERS[2].at} pts`, color: '#3ddc97',
+      text: `Absorbs one hit and destroys whatever hit you, then you blink invulnerable for a moment. Fades after 9 s if you leave it.` },
+    { kind: 'blackhole', name: 'Black hole', when: `level 4 · ${TIERS[3].at} pts`, color: TIERS[3].color,
+      text: `Opens behind a dashed ring and pulls in you, meteorites, drones and sparks. Its centre kills: thrust away to escape. Collapses after about 12 s.` },
+    { kind: 'shower', name: 'Meteor shower', when: `level 5 · ${TIERS[4].at} pts`, color: TIERS[4].color,
+      text: `A wave of 9 meteorites from the edge farthest from you, announced by a banner and a row of arrows.` },
+    { kind: 'warning', name: 'Warnings', when: 'always', color: '#e8ecf5',
+      text: `An arrow on the edge marks where something will fly in; a shrinking dashed ring marks where something opens on screen. A chevron around your ship points at each one and brightens as it gets close. Colours match the hazard.` },
+  ];
+  const guideEl = $('guide');
+  let guideOpen = false, guideItems = null, guideT = 0;
+
+  function buildGuide() {
+    const grid = $('guideGrid');
+    guideItems = GUIDE.map(g => {
+      const card = document.createElement('div'); card.className = 'gcard';
+      const c = document.createElement('canvas');
+      c.width = 140 * DPR; c.height = 100 * DPR; c.style.width = '140px'; c.style.height = '100px';
+      const body = document.createElement('div');
+      body.innerHTML = '<div class="gname"></div><div class="gwhen"></div><div class="gtext"></div>';
+      body.querySelector('.gname').textContent = g.name;
+      const when = body.querySelector('.gwhen');
+      when.textContent = g.when; when.style.color = g.color; when.style.borderColor = g.color;
+      body.querySelector('.gtext').textContent = g.text;
+      card.append(c, body); grid.appendChild(card);
+      return { ...g, c: c.getContext('2d'),
+        sprite: g.kind === 'rock' ? meteorSprite(24) : null,
+        shower: g.kind === 'shower' ? [10, 13, 9, 12].map(r => ({ r, sprite: meteorSprite(r) })) : null };
+    });
+    $('guideLevels').innerHTML = TIERS.map((T, i) =>
+      `<tr><td>${i + 1}</td><td>${T.at}</td><td style="color:${T.color || WARN_COLORS.rock}">${T.title || 'METEORITES'}</td>` +
+      `<td>${T.sub || 'collect sparks, dodge rocks'}</td></tr>`).join('');
+    $('guideClose').onclick = closeGuide;
+  }
+  function openGuide() { if (!guideItems) buildGuide(); guideOpen = true; guideEl.classList.remove('hidden'); }
+  function closeGuide() { guideOpen = false; guideEl.classList.add('hidden'); }
+
+  function drawGuideWarnings(T) {
+    ctx.globalAlpha = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(T * 16));
+    ctx.shadowBlur = 14;
+    ctx.shadowColor = ctx.fillStyle = WARN_COLORS.rock;                      // edge arrow
+    ctx.save(); ctx.translate(16, 50); ctx.rotate(Math.PI);
+    ctx.beginPath(); ctx.moveTo(11, 0); ctx.lineTo(-7, 9); ctx.lineTo(-7, -9); ctx.closePath(); ctx.fill();
+    ctx.restore();
+    ctx.shadowColor = ctx.strokeStyle = WARN_COLORS.blackhole;               // on-screen ring
+    ctx.lineWidth = 2; ctx.setLineDash([6, 6]); ctx.lineDashOffset = -T * 33;
+    const k = (T % 1.5) / 1.5;
+    ctx.beginPath(); ctx.arc(92, 50, 36 - 22 * k, 0, 6.283); ctx.stroke();
+  }
+
+  function renderGuide(dt) {
+    guideT += dt;
+    const T = guideT, saved = { ctx, W, H, ship };
+    for (const g of guideItems) {
+      ctx = g.c; W = 140; H = 100;
+      const cx = W / 2, cy = H / 2;
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.clearRect(0, 0, W, H);
+      ctx.save();
+      ship = { x: cx + Math.cos(T) * 50, y: cy + Math.sin(T * 1.3) * 34 };   // a target for the drone's eye
+      if (g.kind === 'ship') {
+        const ph = T % 1.6, dir = Math.floor(T / 1.6) * 1.9;   // a thruster burst every 1.6 s, in a new direction
+        ship = { x: cx, y: cy, a: T * 0.9, thrust: 0.5 + 0.5 * Math.sin(T * 3),
+          rcs: ph < JET_TIME ? { ex: Math.cos(dir), ey: Math.sin(dir), power: 0.8, age: ph } : null };
+        drawShip();
+      }
+      else if (g.kind === 'spark') drawSpark({ x: cx, y: cy, r: 9, ph: T * 4 });
+      else if (g.kind === 'shield') drawShieldOrb({ x: cx, y: cy, r: 14, life: 9, ph: T * 3 });
+      else if (g.kind === 'rock') drawMeteor({ x: cx + 20, y: cy + 8, vx: 160, vy: 50, r: 24, rot: T * 0.5, sprite: g.sprite });
+      else if (g.kind === 'comet') drawComet({ x: cx + 42, y: cy + 14, vx: 420, vy: 120, r: 6 });
+      else if (g.kind === 'hunter') {
+        drawHunter({ x: cx, y: cy, r: 12, life: 7, spin: T * 6 });
+        ctx.fillStyle = 'rgba(232,236,245,.6)';
+        ctx.beginPath(); ctx.arc(ship.x, ship.y, 2.5, 0, 6.283); ctx.fill();
+      }
+      else if (g.kind === 'blackhole') drawBlackHole({ x: cx, y: cy, r: 15, grow: 1, spin: T * 2.2, tilt: -0.35 });
+      else if (g.kind === 'shower') g.shower.forEach((m, i) =>
+        drawMeteor({ x: 28 + i * 28, y: ((T * 80 + i * 37) % 150) - 25, vx: 20, vy: 220, r: m.r, rot: T + i, sprite: m.sprite }));
+      else if (g.kind === 'warning') drawGuideWarnings(T);
+      ctx.restore();
+    }
+    ctx = saved.ctx; W = saved.W; H = saved.H; ship = saved.ship;
+  }
+
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    update(dt); stepSatellite(dt); render();
+    if (guideOpen) renderGuide(dt);
+    requestAnimationFrame(frame);
+  }
+  // Tab icon: the ship itself, pointing up with its engines lit, on a dark round badge.
+  function makeFavicon() {
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const [savedCtx, savedShip] = [ctx, ship];
+    ctx = c.getContext('2d');
+    const bg = ctx.createRadialGradient(32, 26, 4, 32, 32, 32);
+    bg.addColorStop(0, '#1b2444'); bg.addColorStop(1, '#05060d');
+    ctx.fillStyle = bg; ctx.beginPath(); ctx.arc(32, 32, 31, 0, 6.283); ctx.fill();
+    ctx.strokeStyle = 'rgba(124,245,255,0.55)'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.save(); ctx.beginPath(); ctx.arc(32, 32, 30, 0, 6.283); ctx.clip();      // flames end at the rim
+    ctx.translate(32, 37); ctx.scale(1.5, 1.5);
+    ship = { x: 0, y: 0, a: -Math.PI / 2, r: 10, thrust: 0.35 };
+    drawShip();
+    ctx.restore();
+    [ctx, ship] = [savedCtx, savedShip];
+    favBase = c;
+    setFaviconDot(null);
+  }
+  // A colored dot on the tab icon while a notification is waiting, so it shows from the tab bar.
+  let favBase = null;
+  function setFaviconDot(color) {
+    if (!favBase) return;
+    if (!color) { $('favicon').href = favBase.toDataURL('image/png'); return; }
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const g = c.getContext('2d');
+    g.drawImage(favBase, 0, 0);
+    g.fillStyle = '#05060d'; g.beginPath(); g.arc(49, 15, 15, 0, 6.283); g.fill();   // a dark ring keeps it apart
+    g.fillStyle = color; g.beginPath(); g.arc(49, 15, 11.5, 0, 6.283); g.fill();
+    $('favicon').href = c.toDataURL('image/png');
+  }
+  makeFavicon();
+
+  reset(); setState('title'); requestAnimationFrame(frame);
+
+  // ---------- Claude notifications ----------
+  const toasts = $('toasts');
+  const statusEl = $('status'), statusText = $('statusText');
+  let working = 0, lastKind = null;          // lastKind: the latest done / input / question
+
+  function setStatus(cls, text) { statusEl.className = 'status ' + cls; statusText.textContent = text; }
+  function refreshStatus() {
+    if (working > 0) setStatus('working', working > 1 ? `Claude working (${working})` : 'Claude working…');
+    else if (lastKind === 'done') setStatus('done', 'Claude done');
+    else if (lastKind === 'input') setStatus('input', 'Claude needs you');
+    else if (lastKind === 'question') setStatus('input', 'Claude has a question');
+    else setStatus('idle', 'Claude idle');
+  }
+
+  function notify(ev) {
+    const name = ev.session || ev.project;
+    if (ev.kind === 'input') {
+      addToast('input', `⚠️ ${name}`, `Needs your input · ${ev.project} · ${ev.message || 'waiting on a prompt'}`, ev.sid);
+      sfx.input();
+    } else if (ev.kind === 'question') {
+      addToast('input', `❓ ${name}`, `Claude has a question · ${ev.project} · ${ev.message || 'answer in the terminal'}`, ev.sid);
+      sfx.input();
+    } else {
+      addToast('done', `✅ ${name}`, ev.message ? `Claude ${ev.message} · ${ev.project}`
+        : `Claude finished · ${ev.project} · Space to continue`, ev.sid);
+      sfx.done();
+    }
+    if (state === 'play') setState('paused');
+    startTitleFlash({ input: '⚠️ Claude needs you', question: '❓ Claude has a question' }[ev.kind] || '✅ Claude done',
+      ev.kind === 'done' ? '#3ddc97' : '#ffb547');
+  }
+
+  function addToast(kind, title, msg, sid) {
+    const el = document.createElement('div');
+    el.className = 'toast ' + kind;
+    el.innerHTML = '<div class="t"></div><div class="m"></div>';
+    el.querySelector('.t').textContent = title;
+    el.querySelector('.m').textContent = msg;
+    if (sid) {                                   // only this link opens the terminal
+      const open = document.createElement('span');
+      open.className = 'open'; open.textContent = 'Open terminal ↗';
+      open.onclick = e => {
+        e.stopPropagation();
+        fetch('/focus', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sid }) })
+          .then(r => r.json())
+          .then(({ result }) => {
+            if (!result || result === 'ok') return;
+            const info = addToast('info', "Couldn't open the terminal", result);
+            setTimeout(() => dismissToast(info), 6000);
+          })
+          .catch(() => {});
+        dismissToast(el); stopTitleFlash();
+      };
+      el.appendChild(open);
+    }
+    el.onclick = () => { dismissToast(el); stopTitleFlash(); };   // anywhere else just dismisses
+    toasts.prepend(el);
+    while (toasts.children.length > 3) toasts.lastChild.remove();
+    return el;
+  }
+  function dismissToast(el) {
+    if (el.classList.contains('leaving')) return;
+    el.style.maxHeight = el.offsetHeight + 'px';  // gives the collapse a starting height
+    el.classList.add('leaving');
+    el.addEventListener('animationend', e => { if (e.animationName === 'leave') el.remove(); });
+    setTimeout(() => el.remove(), 700);           // in case animationend never fires (hidden tab)
+  }
+  // toasts still on screen, not counting ones already fading out
+  function activeToasts() { return toasts.querySelectorAll('.toast:not(.leaving)').length; }
+  function clearToasts() { toasts.querySelectorAll('.toast').forEach(dismissToast); stopTitleFlash(); }
+
+  let flashTimer = null;
+  function startTitleFlash(msg, dot) {
+    stopTitleFlash();
+    let on = false;
+    flashTimer = setInterval(() => { on = !on; document.title = on ? msg : 'Drift'; }, 700);
+    document.title = msg;
+    setFaviconDot(dot);
+  }
+  function stopTitleFlash() {
+    if (flashTimer) clearInterval(flashTimer);
+    flashTimer = null; document.title = 'Drift'; setFaviconDot(null);
+  }
+
+  let serverBuild = null;
+  function connect() {
+    const es = new EventSource('/events');
+    es.onopen = () => refreshStatus();
+    es.onmessage = e => {
+      const ev = JSON.parse(e.data);
+      if (ev.kind === 'hello' && ev.build) {          // reconnected to an updated server: load its page
+        if (serverBuild && serverBuild !== ev.build) { location.reload(); return; }
+        serverBuild = ev.build;
+      }
+      working = ev.working || 0;
+      if (ev.kind === 'done' || ev.kind === 'input' || ev.kind === 'question') { lastKind = ev.kind; notify(ev); }
+      refreshStatus();
+    };
+    es.onerror = () => setStatus('offline', 'server offline');  // EventSource retries on its own
+  }
+  if (location.protocol.startsWith('http')) connect();
+  else setStatus('offline', 'start it with /drift');
+})();
+</script>
+</body>
+</html>
